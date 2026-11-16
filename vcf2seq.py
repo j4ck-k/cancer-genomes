@@ -76,7 +76,8 @@ def choose_var(record, is_somatic, sample=None, min_vaf=0.0, min_depth=0):
 
 def apply_vars(som_vcf, som_pk, ref, chrom, start, end, germ_vcf = None, germ_pk=None, min_vaf=0.0, min_depth=0):
 
-    ref_seq = list(ref.fetch(chrom, start, end).upper())
+    ref_str = ref.fetch(chrom, start, end).upper()
+    ref_seq = list(ref_str)
 
     ## Step 1: Collect all variants from somatic and germline
 
@@ -121,33 +122,4 @@ def apply_vars(som_vcf, som_pk, ref, chrom, start, end, germ_vcf = None, germ_pk
         ref_seq[pos : pos + len(r)] = list(alt)
 
 
-    return ''.join(ref_seq)
-
-
-
-
-    # if germ_vcf:
-    #         var = germ_vcf.fetch(chrom, start, end)
-    
-    #         offset = 0
-            
-    #         for v in var:
-    #             pos = v.pos - start - 1 + offset
-    #             alt = v.alts[0]
-    #             r = v.ref
-        
-    #             ref_seq[pos : pos + len(r)] = list(alt)
-    #             offset += len(alt) - len(r)
-
-    # var = som_vcf.fetch(chrom, start, end)
-
-    # offset = 0
-
-    # for v in var:
-    #     pos = v.pos - start - 1 + offset
-    #     alt = v.alts[0]
-    #     r = v.ref
-
-    #     ref_seq[pos : pos + len(r)] = list(alt)
-    #     offset += len(alt) - len(r)
-
+    return ''.join(ref_seq).upper(), ref_str
