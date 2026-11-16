@@ -152,7 +152,7 @@ def particpant_df(row, seq_len, overlap_prop, savedir, min_vaf=0.0, min_depth=0)
     print(f'Processing Participant {row.participant_id}')
     start_time = time.perf_counter()
 
-    with get_vcf(row.path, row.germline_platekey) as germ_vcf, get_vcf(row.path, row.somatic_platekey, row.germline_platekey) as som_vcf, pysam.FastaFile(ref_genome_path[row.deliver_version]) as ref_genome:
+    with get_vcf(row.germline_path, row.germline_platekey) as germ_vcf, get_vcf(row.somatic_path, row.somatic_platekey, row.germline_platekey) as som_vcf, pysam.FastaFile(ref_genome_path[row.deliver_version]) as ref_genome:
         print('Files Loaded')
 
         contigs = [c for c in ref_genome.references if re.fullmatch(r"chr(\d+|X|Y)", c)]
