@@ -2,7 +2,7 @@ name: build-image-weights
 on:
     workflow_dispatch:
     push:
-        paths: ['docker-weights/**', '.github/workflows/build-iamge-weights.yml']
+        paths: ['docker-weights/**', '.github/workflows/build-image-weights.yml']
 
 jobs:
     build:
@@ -20,6 +20,6 @@ jobs:
                 password: ${{ secrets.DOCKERHUB_TOKEN }}
             - uses: docker/build-push-action@v6
               with:
-                context: docker
+                context: docker-weights
                 push: true
-                tags: ${{ secrets.DOCKERHUB_USERNAME }}/jack:evo2-embed-evo2-7b-0.0.1
+                tags: ${{ secrets.DOCKERHUB_USERNAME }}/jack:evo2-embed-7b-0.0.1
