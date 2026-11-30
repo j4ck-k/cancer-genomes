@@ -1,0 +1,21 @@
+name: build-image
+on:
+    workflow_dispatch:
+    push:
+        paths: ['docker/**', '.github/workflows/build-iamge.yml']
+
+jobs:
+    build:
+        runs-on: ubuntu-latest
+        steps:
+            - uses: actions/checkout@v4
+            - uses: docker/setup-buildx-action@v3
+            - uses: docker/login-action@v3
+              with:
+                username: ${{ secrets.DOCKERHUB_USERNAME }}
+                password: ${{ secrets.DOCKERHUB_TOKEN }}
+            - uses: docker/build-push-action@v6
+              with:
+                context: docker
+                push: true
+                tags: ${{ secrets.DOCKERHUB_USERNAME }}/jack:evo2-embed-0.0.1
