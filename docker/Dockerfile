@@ -5,8 +5,9 @@ RUN apt-get update && apt-get install -y --no-install-recommends procps \
 
 RUN pip install --no-cache-dir torch==2.7.1
 
-RUN pip install --no-cache-dir ninja packaging wheel setuptools
-RUN pip install --no-cache-dir flash-attn==2.8.0.post2 --no-build-isolation
+RUN python -c "import torch; print('cxx11abi:', torch._C._GLIBCXX_USE_CXX11_ABI, '| torch cuda:', torch.version.cuda)"
+
+RUN pip install --no-cache-dir "https://github.com/Dao-AILab/flash-attention/releases/download/v2.8.0.post2/flash_attn-2.8.0.post2%2Bcu12torch2.7cxx11abiTRUE-cp311-cp311-linux_x86_64.whl"
 
 RUN pip install --no-cache-dir evo2==0.6.0
 
