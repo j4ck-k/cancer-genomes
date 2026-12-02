@@ -74,7 +74,7 @@ def checksum():
 def load_model():
     import torch
     from evo2 import Evo2
-    state["model"] = Evo2(args.model_name, local_path=args.weights) if args.weights else Evo2(args.model_name)
+    state["model"] = Evo2(args.model_name, local_path=args.weights, use_kernels=True) if args.weights else Evo2(args.model_name, use_kernels=True)
     return f"loaded; GPU memory in use {torch.cuda.memory_allocated() / 1e9:.1f} GB"
 
 def load_ref(path, key=None):
