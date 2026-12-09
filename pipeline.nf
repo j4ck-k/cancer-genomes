@@ -40,11 +40,11 @@ workflow {
         .fromPath(params.manifest)
         .splitCsv(header: true)
         .take(2)
-        .map { row ->
-            def vcf = "${row.file_path}"
-            def tbi = vcf + '.tbi'
-            tuple( row.participant_id, file(vcf, checkIfExists: true), file(tbi, checkIfExists: true) )
-        }
+        // .map { row ->
+        //     def vcf = "${row.file_path}"
+        //     def tbi = vcf + '.tbi'
+        //     tuple( row.participant_id, file(vcf, checkIfExists: true), file(tbi, checkIfExists: true) )
+        // }
         .view()
 
 
