@@ -131,31 +131,14 @@ def apply_vars(som_vcf, som_pk, ref, chrom, start, end, germ_vcf = None, germ_pk
     return ''.join(ref_seq).upper(), ref_str, accepted, mismatch
 
 
-def get_vcf_path(path, platekey, germline_platekey = None):
-
-    if germline_platekey:
-            return os.path.join(path, f'Cancer{platekey}_Normal{germline_platekey}', 'SomaticVariations', f'{germline_platekey}_{platekey}.somatic.vcf.gz')
-    
-    else:
-        return os.path.join(path, platekey, 'Variations', f'{platekey}.vcf.gz')
-
-
-
-def get_vcf(path, platekey, germline_platekey = None):
-
-    full_path = get_vcf_path(path, platekey, germline_platekey)
-    
-    return pysam.VariantFile(full_path)
-
-
-def particpant_df(row, seq_len, overlap_prop, savedir, min_vaf=0.0, min_depth=0):
+def particpant_df(participant_id, germline_vcf, somatic_vcf, germline_pk, somatic_pk, ref_genome_path, seq_len, overlap_prop, min_vaf=0.0, min_depth=0):
 
     overlap = int(seq_len * overlap_prop)
 
-    print(f'Processing Participant {row.participant_id}')
+    print(f'Processing Participant {participant_id}')
     start_time = time.perf_counter()
 
-    with get_vcf(row.germline_path, row.germline_platekey) as germ_vcf, get_vcf(row.somatic_path, row.somatic_platekey, row.germline_platekey) as som_vcf, pysam.FastaFile(ref_genome_path[row.delivery_version]) as ref_genome:
+    with pysam.VariantFile(germline_vcf) as germ_vcf, pysam.VariantFile(somatic_vcf) as som_vcf, pysam.FastaFile(ref_genome_path) as ref_genome:
         print('Files Loaded')
 
         contigs = [c for c in ref_genome.references if re.fullmatch(r"chr(\d+|X|Y)", c)]
@@ -172,16 +155,14 @@ def particpant_df(row, seq_len, overlap_prop, savedir, min_vaf=0.0, min_depth=0)
 
                 if any(True for _ in som_vcf.fetch(chrom, start, end)):
 
-                    var_seq, ref_str, accepted, mismatch  = apply_vars(som_vcf, row.somatic_platekey, ref_genome, chrom, 
-                                                                       start, end, germ_vcf, row.germline_platekey, min_vaf, min_depth)
+                    var_seq, ref_str, accepted, mismatch  = apply_vars(som_vcf, somatic_pk, ref_genome, chrom, 
+                                                                       start, end, germ_vcf, germline_pk, min_vaf, min_depth)
 
                     if not any(a['is_somatic'] for a in accepted):
                         start = start + seq_len - overlap
                         continue
 
-                    rows.append({'cancer' : row.cancer_disease_type,
-                                 'subtype' : row.cancer_disease_sub_type,
-                                'participant_id' : row.participant_id,
+                    rows.append({'participant_id' : participant_id,
                                 'chrom' : chrom,
                                 'start' : start,
                                 'end' : end,
@@ -216,11 +197,11 @@ def main():
     p.add_argument("--seed", type=int, default=7)
 
     p.add_argument("--participant_id", type=str, required=True)
-    p.add_argument("--cancer_type", type=str, required=True)
-    p.add_argument("--cancer_subtype", type=str, required=True)
-    p.add_argument("--germ_path", type=str, required=True)
+    #p.add_argument("--cancer_type", type=str, required=True)
+    #p.add_argument("--cancer_subtype", type=str, required=True)
+    p.add_argument("--germ_vcf", type=str, required=True)
     p.add_argument("--germ_platekey", type=str, required=True)
-    p.add_argument("--somatic_path", type=str, required=True)
+    p.add_argument("--somatic_vcf", type=str, required=True)
     p.add_argument("--somatic_platekey", type=str, required=True)
     p.add_argument("--ref_genome", type=str, required=True)
 
@@ -229,6 +210,17 @@ def main():
 
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
+
+    particpant_df(args.participant_id,
+                  args.germ_vcf,
+                  args.somatic_vcf,
+                  args.germ_platekey,
+                  args.somatic_platekey,
+                  args.ref_genome,
+                  args.seqlen,
+                  args.overlap_prop,
+                  args.min_vaf,
+                  args.min_depth)
 
 
 
