@@ -22,7 +22,7 @@ process PREPROCESS {
     publishDir params.outdir, mode: 'copy', pattern: '*.preproc.json'
 
     input:
-    tuple val(pid), path(vcf), path(tbi)
+    tuple val(pid), path(germ_vcf), path(germ_tbi), path(som_vcf), path(som_tbi), val(germ_key), val(som_key)
     path ref
     path ref_idx
 
@@ -34,7 +34,10 @@ process PREPROCESS {
     """
     preprocess.py \\
         --participant_id ${pid} \\
-        --somatic_vcf ${vcf} \\
+        --germ_vcf ${germ_vcf} \\
+        --germ_platekey ${germ_key} \\
+        --somatic_vcf ${som_vcf} \\
+        --somatic_platekey ${som_key} \\
         --ref_genome ${ref} \\
         --seq_len ${params.seq_len} \\
         --overlap_prop ${params.overlap_prop} \\
