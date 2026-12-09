@@ -138,13 +138,19 @@ workflow {
 
     ch_files = channel
         .fromPath(params.manifest)
-        .splitCsv(header: true)
+        .splitCsv(header: true, quote: '"')
         .take(params.max_files)
         .map { row ->
-            def vcf = "${row.file_path}"
-            def tbi = vcf + '.tbi'
-            tuple( row.participant_id, file(vcf, checkIfExists: true), file(tbi, checkIfExists: true) )
-        }
+        tuple(
+            row.participant_id,
+            file(row.germline_path),
+            file("${row.germline_path}.tbi"),
+            file(row.somatic_path),
+            file("${row.somatic_path}.tbi"),
+            row.germline_platekey,
+            row.somatic_platekey
+        )
+    }
 
     PREPROCESS(ch_files, ref, ref_idx)
     EVO2_EMBED(PREPROCESS.out.windows)
