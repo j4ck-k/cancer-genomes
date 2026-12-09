@@ -141,7 +141,8 @@ def particpant_df(participant_id, germline_vcf, somatic_vcf, germline_pk, somati
     with pysam.VariantFile(germline_vcf) as germ_vcf, pysam.VariantFile(somatic_vcf) as som_vcf, pysam.FastaFile(ref_genome_path) as ref_genome:
         print('Files Loaded')
 
-        contigs = [c for c in ref_genome.references if re.fullmatch(r"chr(\d+|X|Y)", c)]
+        # contigs = [c for c in ref_genome.references if re.fullmatch(r"chr(\d+|X|Y)", c)]
+        contigs = ['chr21']
         rows = []
 
         for chrom in contigs:
@@ -175,15 +176,13 @@ def particpant_df(participant_id, germline_vcf, somatic_vcf, germline_pk, somati
 
                 start = start + seq_len - overlap
 
-    out_dir = f'{savedir}/{row.cancer_disease_type}/{row.cancer_disease_sub_type}'
-    final = f'{out_dir}/participant_{row.participant_id}.pkl'
-    os.makedirs(out_dir, exist_ok=True)
+    print(f'Found {len(rows)} windows')
 
-    pd.DataFrame(rows).to_pickle(final + '.tmp')
-    os.replace(final + '.tmp', final)
+    df = pd.DataFrame(rows)
+    df.to_pickle(f'{participant_id}.test.pkl')
 
-    print(f'Participant {row.participant_id} saved to pickle.')
     elapsed = time.perf_counter() - start_time
+    print(f'Participant {participant_id} saved to {participant_id}.test.pkl')
     print(f'Time elapsed: {elapsed:.3f} s \n')
 
 def main():
@@ -217,7 +216,7 @@ def main():
                   args.germ_platekey,
                   args.somatic_platekey,
                   args.ref_genome,
-                  args.seqlen,
+                  args.seq_len,
                   args.overlap_prop,
                   args.min_vaf,
                   args.min_depth)

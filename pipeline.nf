@@ -1,12 +1,91 @@
 nextflow.enable.dsl = 2
 
+// ---------- parameters (settings you can override on the run page) ----------
+params.manifest     = null
+params.ref_fasta    = null        // S3 path; its .fai must sit next to it
 params.outdir       = 'results'
+params.max_files    = 1           // how many manifest rows to run
+params.seq_len      = 10000
+params.overlap_prop = 0.1
+params.n_windows    = 5           // per chromosome; raise to 250 for the real run
+params.min_vaf      = 0.0
+params.min_depth    = 0
+params.seed         = 7
 params.layer        = 'blocks.28.mlp.l3'
-params.seq_file     = "${projectDir}/test/test_seq.txt"
-params.ref_file     = "${projectDir}/test/ref.npz"
-params.smoke_script = "${projectDir}/scripts/smoke_test.py"
 
-params.manifest = null
+// ---------- processes ----------
+process PREPROCESS {
+    tag "$pid"
+    container 'alieelab/jack:evo2-embed-env-0.0.1'
+    cpus 2
+    memory '8 GB'
+    publishDir params.outdir, mode: 'copy', pattern: '*.preproc.json'
+
+    input:
+    tuple val(pid), path(vcf), path(tbi)
+    path ref
+    path ref_idx
+
+    output:
+    tuple val(pid), path("${pid}.chrom_*.pkl"), optional: true, emit: windows
+    path "${pid}.preproc.json", emit: info
+
+    script:
+    """
+    preprocess.py \\
+        --participant_id ${pid} \\
+        --somatic_vcf ${vcf} \\
+        --ref_genome ${ref} \\
+        --seq_len ${params.seq_len} \\
+        --overlap_prop ${params.overlap_prop} \\
+        --n_windows ${params.n_windows} \\
+        --min_vaf ${params.min_vaf} \\
+        --min_depth ${params.min_depth} \\
+        --seed ${params.seed}
+    """
+}
+
+process EVO2_EMBED {
+    tag "$pid"
+    container 'alieelab/jack:evo2-embed-7b-0.0.1'
+    accelerator 1
+    cpus 4
+    memory '24 GB'
+
+    input:
+    tuple val(pid), path(windows)
+
+    output:
+    tuple val(pid), path("${pid}.window_embeddings.npz")
+
+    script:
+    """
+    embed_evo2.py \\
+        --windows ${windows} \\
+        --weights \$EVO2_WEIGHTS \\
+        --layer ${params.layer} \\
+        --out ${pid}.window_embeddings.npz
+    """
+}
+
+process AGGREGATE {
+    tag "$pid"
+    container 'alieelab/jack:evo2-embed-env-0.0.1'
+    cpus 1
+    memory '4 GB'
+    publishDir params.outdir, mode: 'copy'
+
+    input:
+    tuple val(pid), path(emb)
+
+    output:
+    path "${pid}.embedding.npy"
+
+    script:
+    """
+    aggregate.py --embeddings ${emb} --out ${pid}.embedding.npy
+    """
+}
 
 process SMOKE_TEST {
     container 'alieelab/jack:evo2-embed-7b-0.0.1'
@@ -48,25 +127,26 @@ process CHECK_FILES {
     """
 }
 
+// ---------- workflow ----------
 workflow {
-
-    if( !params.manifest ) {
-        error "Please provide a manifest CSV (set the 'manifest' parameter)"
+    if( !params.manifest || !params.ref_fasta ) {
+        error "Please set both the 'manifest' and 'ref_fasta' parameters"
     }
+
+    ref     = file(params.ref_fasta, checkIfExists: true)
+    ref_idx = file(params.ref_fasta + '.fai', checkIfExists: true)
 
     ch_files = channel
         .fromPath(params.manifest)
         .splitCsv(header: true, quote: '"')
-        .take(2)
+        .take(params.max_files)
         .map { row ->
             def vcf = "${row.file_path}"
             def tbi = vcf + '.tbi'
             tuple( row.participant_id, file(vcf, checkIfExists: true), file(tbi, checkIfExists: true) )
         }
-        .view()
 
-    CHECK_FILES(ch_files).view()
-
-
-    // SMOKE_TEST(file(params.smoke_script), file(params.seq_file), file(params.ref_file))
+    PREPROCESS(ch_files, ref, ref_idx)
+    EVO2_EMBED(PREPROCESS.out.windows)
+    AGGREGATE(EVO2_EMBED.out)
 }
