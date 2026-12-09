@@ -138,7 +138,7 @@ workflow {
 
     ch_files = channel
         .fromPath(params.manifest)
-        .splitCsv(header: true, quote: '"')
+        .splitCsv(header: true)
         .take(params.max_files)
         .map { row ->
             def vcf = "${row.file_path}"
