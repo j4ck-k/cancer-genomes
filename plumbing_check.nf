@@ -5,7 +5,7 @@ params.som_vcf     = null
 params.germ_pk     = null
 params.som_pk      = null
 params.ref_fasta   = null
-params.test_script = "plumbing_test.py"
+params.test_script = "${projectDir}/plumbing_test.py"
 
 process PLUMBING {
     container 'alieelab/jack:evo2-embed-env-0.0.1'     // your image A tag
