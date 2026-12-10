@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 
 import argparse
-import pandas as pd
-import os
-import pysam
-import time
-import re
-import sys
+import hashlib
 import json
+import random
+import re
+import time
 from pathlib import Path
 
+import pandas as pd
+import pysam
 
 
 def choose_var(record, is_somatic, sample=None, min_vaf=0.0, min_depth=0):
@@ -27,7 +27,6 @@ def choose_var(record, is_somatic, sample=None, min_vaf=0.0, min_depth=0):
     # 2. no sample column given: fall back to the first alt
     if sample is None:
         alt = record.alts[0]
-        
 
     else:
         call = record.samples[sample]
@@ -81,7 +80,7 @@ def choose_var(record, is_somatic, sample=None, min_vaf=0.0, min_depth=0):
     return alt
 
 
-def apply_vars(som_vcf, som_pk, ref, chrom, start, end, germ_vcf = None, germ_pk=None, min_vaf=0.0, min_depth=0):
+def apply_vars(som_vcf, som_pk, ref, chrom, start, end, germ_vcf=None, germ_pk=None, min_vaf=0.0, min_depth=0):
 
     ref_str = ref.fetch(chrom, start, end).upper()
     ref_seq = list(ref_str)
@@ -93,12 +92,12 @@ def apply_vars(som_vcf, som_pk, ref, chrom, start, end, germ_vcf = None, germ_pk
 
     for vcf, is_somatic, pk in [(germ_vcf, False, germ_pk), (som_vcf, True, som_pk)]:
         if vcf is None:
-              continue
+            continue
         if chrom not in vcf.header.contigs:
             continue
         if pk is not None and pk not in vcf.header.samples:
             raise ValueError(f"{pk} not in {list(vcf.header.samples)}")
-         
+
         var = vcf.fetch(chrom, start, end)
         for v in var:
             if v.start < start or v.stop > end:
@@ -109,11 +108,11 @@ def apply_vars(som_vcf, som_pk, ref, chrom, start, end, germ_vcf = None, germ_pk
                 continue
             alt = choose_var(v, is_somatic, sample=pk, min_vaf=min_vaf, min_depth=min_depth)
             if alt is not None:
-                variants.append({'start' : v.start, 'stop' : v.stop, 'ref' : v.ref.upper(), 'alt' : alt, 'is_somatic' : is_somatic})
+                variants.append({'start': v.start, 'stop': v.stop, 'ref': v.ref.upper(), 'alt': alt, 'is_somatic': is_somatic})
 
     ## Step 2: Order Variants and Resolve Overlaps
     ## Tumor variants take priority
-    variants.sort(key=lambda v :(not v['is_somatic'], v['start']))
+    variants.sort(key=lambda v: (not v['is_somatic'], v['start']))
     accepted = []
 
     for v in variants:
@@ -121,7 +120,7 @@ def apply_vars(som_vcf, som_pk, ref, chrom, start, end, germ_vcf = None, germ_pk
             continue
         accepted.append(v)
 
-    accepted.sort(key = lambda v: v['start'], reverse=True)         # apply right to left so indels don't mess up indexing
+    accepted.sort(key=lambda v: v['start'], reverse=True)         # apply right to left so indels don't mess up indexing
 
     ## Step 3: Apply the Variants
     for v in accepted:
@@ -130,74 +129,90 @@ def apply_vars(som_vcf, som_pk, ref, chrom, start, end, germ_vcf = None, germ_pk
         r = v['ref']
         ref_seq[pos : pos + len(r)] = list(alt)
 
-
     return ''.join(ref_seq).upper(), ref_str, accepted, mismatch
 
 
-def particpant_df(participant_id, germline_vcf, somatic_vcf, germline_pk, somatic_pk, ref_genome_path, seq_len, overlap_prop, min_vaf=0.0, min_depth=0):
+def chrom_rng(seed, participant_id, chrom):
+    """A random generator that depends only on seed + participant + chromosome."""
+    key = f"{seed}:{participant_id}:{chrom}".encode()
+    return random.Random(int(hashlib.sha256(key).hexdigest(), 16))
 
-    overlap = int(seq_len * overlap_prop)
 
-    print(f'Processing Participant {participant_id}')
+def particpant_df(participant_id, germline_vcf, somatic_vcf, germline_pk, somatic_pk, ref_genome_path,
+                  seq_len, overlap_prop, n_windows, seed, min_vaf=0.0, min_depth=0, chroms=None, outdir=Path('.')):
+
+    step = seq_len - int(seq_len * overlap_prop)
+    if step <= 0:
+        raise ValueError("overlap_prop must be below 1")
+
+    print(f'Processing Participant {participant_id}', flush=True)
     start_time = time.perf_counter()
 
     with pysam.VariantFile(germline_vcf) as germ_vcf, pysam.VariantFile(somatic_vcf) as som_vcf, pysam.FastaFile(ref_genome_path) as ref_genome:
-        print('Files Loaded')
+        print('Files Loaded', flush=True)
 
-        # contigs = [c for c in ref_genome.references if re.fullmatch(r"chr(\d+|X|Y)", c)]
-        contigs = ['chr21']
+        contigs = [c for c in ref_genome.references if re.fullmatch(r"chr(\d+|X|Y)", c)]
+        if chroms:
+            contigs = [c for c in contigs if c in chroms]
+            if not contigs:
+                raise ValueError(f"None of the requested chromosomes {chroms} exist in the reference")
         rows = []
 
         for chrom in contigs:
             if chrom not in som_vcf.header.contigs:
                 continue
             chrom_len = ref_genome.get_reference_length(chrom)
-            start = 0 
 
-            while start < chrom_len:
+            # every window start on the grid, in a seeded random order
+            starts = list(range(0, chrom_len, step))
+            chrom_rng(seed, participant_id, chrom).shuffle(starts)
+
+            kept = 0
+            for start in starts:
+                if kept >= n_windows:
+                    break
                 end = min(start + seq_len, chrom_len)
 
-                if any(True for _ in som_vcf.fetch(chrom, start, end)):
+                if not any(True for _ in som_vcf.fetch(chrom, start, end)):
+                    continue
 
-                    var_seq, ref_str, accepted, mismatch  = apply_vars(som_vcf, somatic_pk, ref_genome, chrom, 
-                                                                       start, end, germ_vcf, germline_pk, min_vaf, min_depth)
+                var_seq, ref_str, accepted, mismatch = apply_vars(som_vcf, somatic_pk, ref_genome, chrom,
+                                                                  start, end, germ_vcf, germline_pk, min_vaf, min_depth)
 
-                    if not any(a['is_somatic'] for a in accepted):
-                        start = start + seq_len - overlap
-                        continue
+                if not any(a['is_somatic'] for a in accepted):
+                    continue
 
-                    rows.append({'participant_id' : participant_id,
-                                'chrom' : chrom,
-                                'start' : start,
-                                'end' : end,
-                                'var_pos' : [a['start'] + 1 for a in accepted if a['is_somatic']],
-                                'num_somatic' : sum(a['is_somatic'] for a in accepted),
-                                'num_germline' : sum(not a['is_somatic'] for a in accepted),
-                                'num_mismatch' : len(mismatch), 
-                                'ref_seq' : ref_str,
-                                'var_seq': var_seq})
+                rows.append({'participant_id': participant_id,
+                             'chrom': chrom,
+                             'start': start,
+                             'end': end,
+                             'var_pos': [a['start'] + 1 for a in accepted if a['is_somatic']],
+                             'num_somatic': sum(a['is_somatic'] for a in accepted),
+                             'num_germline': sum(not a['is_somatic'] for a in accepted),
+                             'num_mismatch': len(mismatch),
+                             'ref_seq': ref_str,
+                             'var_seq': var_seq})
+                kept += 1
 
-                start = start + seq_len - overlap
-
-    print(f'Found {len(rows)} windows')
-
-    df = pd.DataFrame(rows)
-    
-
-    elapsed = time.perf_counter() - start_time
-    print(f'Participant {participant_id} saved to {participant_id}.test.pkl')
-    print(f'Time elapsed: {elapsed:.3f} s \n')
+            print(f'{chrom}: {kept} windows', flush=True)
 
     df = pd.DataFrame(rows)
-    elapsed = time.perf_counter() - start_time
     has_rows = len(rows) > 0
+    elapsed = time.perf_counter() - start_time
 
-    df.to_pickle(f'{participant_id}.test.pkl')
+    # one pickle per chromosome; none at all if there are no windows
+    if has_rows:
+        df = df.sort_values(['chrom', 'start']).reset_index(drop=True)
+        df['window_index'] = df.index
+        for chrom, sub in df.groupby('chrom'):
+            sub.to_pickle(outdir / f'{participant_id}.chrom_{chrom}.pkl')
 
     info = {
         'participant_id': participant_id,
         'status': 'ok' if has_rows else 'no_windows',
         'n_windows': len(rows),
+        'n_windows_per_chrom_cap': n_windows,
+        'seed': seed,
         'windows_per_chrom': {k: int(v) for k, v in df['chrom'].value_counts().items()} if has_rows else {},
         'total_somatic': int(df['num_somatic'].sum()) if has_rows else 0,
         'total_germline': int(df['num_germline'].sum()) if has_rows else 0,
@@ -210,10 +225,11 @@ def particpant_df(participant_id, germline_vcf, somatic_vcf, germline_pk, somati
         'runtime_seconds': round(elapsed, 1),
     }
 
-    with open(f'{participant_id}.preproc.json', 'w') as f:
+    with open(outdir / f'{participant_id}.preproc.json', 'w') as f:
         json.dump(info, f, indent=2)
 
-    print(f'Participant {participant_id}: {len(rows)} windows, status {info["status"]}')
+    print(f'Participant {participant_id}: {len(rows)} windows, status {info["status"]}, {elapsed:.1f} s', flush=True)
+
 
 def main():
 
@@ -224,10 +240,9 @@ def main():
     p.add_argument("--min_depth", type=int, default=0)
     p.add_argument("--n_windows", type=int, default=250)
     p.add_argument("--seed", type=int, default=7)
+    p.add_argument("--chroms", nargs="*", default=None, help="limit to these chromosomes, e.g. --chroms chr21")
 
     p.add_argument("--participant_id", type=str, required=True)
-    #p.add_argument("--cancer_type", type=str, required=True)
-    #p.add_argument("--cancer_subtype", type=str, required=True)
     p.add_argument("--germ_vcf", type=str, required=True)
     p.add_argument("--germ_platekey", type=str, required=True)
     p.add_argument("--somatic_vcf", type=str, required=True)
@@ -240,21 +255,21 @@ def main():
     outdir = Path(args.outdir)
     outdir.mkdir(parents=True, exist_ok=True)
 
-    particpant_df(args.participant_id,
-                  args.germ_vcf,
-                  args.somatic_vcf,
-                  args.germ_platekey,
-                  args.somatic_platekey,
-                  args.ref_genome,
-                  args.seq_len,
-                  args.overlap_prop,
-                  args.min_vaf,
-                  args.min_depth)
+    particpant_df(participant_id=args.participant_id,
+                  germline_vcf=args.germ_vcf,
+                  somatic_vcf=args.somatic_vcf,
+                  germline_pk=args.germ_platekey,
+                  somatic_pk=args.somatic_platekey,
+                  ref_genome_path=args.ref_genome,
+                  seq_len=args.seq_len,
+                  overlap_prop=args.overlap_prop,
+                  n_windows=args.n_windows,
+                  seed=args.seed,
+                  min_vaf=args.min_vaf,
+                  min_depth=args.min_depth,
+                  chroms=args.chroms,
+                  outdir=outdir)
 
 
-
-
-
-if __name__=="__main__":
+if __name__ == "__main__":
     main()
-

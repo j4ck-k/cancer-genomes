@@ -4,7 +4,7 @@ nextflow.enable.dsl = 2
 params.manifest     = null
 params.ref_fasta    = null        // S3 path; its .fai must sit next to it
 params.outdir       = 'results'
-params.max_files    = 1           // how many manifest rows to run
+params.max_files    = 1           // how many manifest rows to run (-1 = all)
 params.seq_len      = 10000
 params.overlap_prop = 0.1
 params.n_windows    = 5           // per chromosome; raise to 250 for the real run
@@ -54,6 +54,7 @@ process EVO2_EMBED {
     accelerator 1
     cpus 4
     memory '24 GB'
+    publishDir params.outdir, mode: 'copy'
 
     input:
     tuple val(pid), path(windows)
@@ -90,46 +91,6 @@ process AGGREGATE {
     """
 }
 
-process SMOKE_TEST {
-    container 'alieelab/jack:evo2-embed-7b-0.0.1'
-    accelerator 1
-    cpus 4
-    memory '24 GB'
-    publishDir params.outdir, mode: 'copy'
-
-    input:
-    path script
-    path seq
-    path ref
-
-    output:
-    path 'smoke_out/*'
-
-    script:
-    """
-    python ${script} --seq-file ${seq} --ref ${ref} --layer ${params.layer} \\
-        --weights \$EVO2_WEIGHTS --checksum --out-dir smoke_out
-    """
-}
-
-process CHECK_FILES {
-    container 'ubuntu:22.04'
-    cpus 1
-    memory '2 GB'
-
-    input:
-    tuple val(pid), path(vcf), path(tbi)
-
-    output:
-    stdout
-
-    script:
-    """
-    echo "participant ${pid}"
-    ls -lL ${vcf} ${tbi}
-    """
-}
-
 // ---------- workflow ----------
 workflow {
     if( !params.manifest || !params.ref_fasta ) {
@@ -144,16 +105,20 @@ workflow {
         .splitCsv(header: true, quote: '"')
         .take(params.max_files)
         .map { row ->
-        tuple(
-            row.participant_id,
-            file(row.germline_path),
-            file("${row.germline_path}.tbi"),
-            file(row.somatic_path),
-            file("${row.somatic_path}.tbi"),
-            row.germline_platekey,
-            row.somatic_platekey
-        )
-    }
+            def need = ['participant_id', 'germline_path', 'somatic_path', 'germline_platekey', 'somatic_platekey']
+            def missing = need.findAll { !row[it] }
+            if( missing )
+                error "Manifest row is missing values for ${missing}. Columns found: ${row.keySet()}"
+            tuple(
+                row.participant_id,
+                file(row.germline_path, checkIfExists: true),
+                file("${row.germline_path}.tbi", checkIfExists: true),
+                file(row.somatic_path, checkIfExists: true),
+                file("${row.somatic_path}.tbi", checkIfExists: true),
+                row.germline_platekey,
+                row.somatic_platekey
+            )
+        }
 
     PREPROCESS(ch_files, ref, ref_idx)
     EVO2_EMBED(PREPROCESS.out.windows)
