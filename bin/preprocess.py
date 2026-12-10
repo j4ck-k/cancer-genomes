@@ -7,6 +7,7 @@ import pysam
 import time
 import re
 import sys
+import json
 from pathlib import Path
 
 
@@ -181,11 +182,38 @@ def particpant_df(participant_id, germline_vcf, somatic_vcf, germline_pk, somati
     print(f'Found {len(rows)} windows')
 
     df = pd.DataFrame(rows)
-    df.to_pickle(f'{participant_id}.test.pkl')
+    
 
     elapsed = time.perf_counter() - start_time
     print(f'Participant {participant_id} saved to {participant_id}.test.pkl')
     print(f'Time elapsed: {elapsed:.3f} s \n')
+
+    df = pd.DataFrame(rows)
+    elapsed = time.perf_counter() - start_time
+    has_rows = len(rows) > 0
+
+    df.to_pickle(f'{participant_id}.test.pkl')
+
+    info = {
+        'participant_id': participant_id,
+        'status': 'ok' if has_rows else 'no_windows',
+        'n_windows': len(rows),
+        'windows_per_chrom': {k: int(v) for k, v in df['chrom'].value_counts().items()} if has_rows else {},
+        'total_somatic': int(df['num_somatic'].sum()) if has_rows else 0,
+        'total_germline': int(df['num_germline'].sum()) if has_rows else 0,
+        'total_mismatch': int(df['num_mismatch'].sum()) if has_rows else 0,
+        'seq_len': seq_len,
+        'overlap_prop': overlap_prop,
+        'min_vaf': min_vaf,
+        'min_depth': min_depth,
+        'ref_genome': ref_genome_path,
+        'runtime_seconds': round(elapsed, 1),
+    }
+
+    with open(f'{participant_id}.preproc.json', 'w') as f:
+        json.dump(info, f, indent=2)
+
+    print(f'Participant {participant_id}: {len(rows)} windows, status {info["status"]}')
 
 def main():
 
