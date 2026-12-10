@@ -22,4 +22,4 @@ jobs:
               with:
                 context: docker
                 push: true
-                tags: ${{ secrets.DOCKERHUB_USERNAME }}/jack:evo2-embed-env-0.0.1
+                tags: ${{ secrets.DOCKERHUB_USERNAME }}/jack:base-env-0.0.1

@@ -16,7 +16,7 @@ params.layer        = 'blocks.28.mlp.l3'
 // ---------- processes ----------
 process PREPROCESS {
     tag "$pid"
-    container 'alieelab/jack:evo2-embed-env-0.0.1'
+    container 'alieelab/jack:base-env-0.0.1'
     cpus 2
     memory '8 GB'
     publishDir params.outdir, mode: 'copy', pattern: '*.preproc.json'
@@ -73,7 +73,7 @@ process EVO2_EMBED {
 
 process AGGREGATE {
     tag "$pid"
-    container 'alieelab/jack:evo2-embed-env-0.0.1'
+    container 'alieelab/jack:base-env-0.0.1'
     cpus 1
     memory '4 GB'
     publishDir params.outdir, mode: 'copy'
