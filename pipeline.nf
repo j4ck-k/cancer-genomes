@@ -64,7 +64,7 @@ process EVO2_EMBED {
 
     script:
     """
-    embed_evo2.py \\
+    evo2_embed.py \\
         --windows ${windows} \\
         --weights \$EVO2_WEIGHTS \\
         --layer ${params.layer} \\
