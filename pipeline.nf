@@ -64,6 +64,10 @@ process EVO2_EMBED {
 
     script:
     """
+    hostname || true
+    nvidia-smi -L || true
+    nvidia-smi --query-gpu=name,uuid,memory.total,driver_version --format=csv || true
+
     evo2_embed.py \\
         --windows ${windows} \\
         --weights \$EVO2_WEIGHTS \\
