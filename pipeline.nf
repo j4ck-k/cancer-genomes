@@ -107,13 +107,15 @@ workflow {
     ch_files = channel
         .fromPath(params.manifest)
         .splitCsv(header: true, quote: '"')
-        .take(params.max_files)
-        .map { row ->
+        .filter { row ->
             def need = ['participant_id', 'germline_path', 'somatic_path', 'germline_platekey', 'somatic_platekey']
             def missing = need.findAll { !row[it] }
-            if( missing ) {
-                error "Missing ${missing}. Row was: " + row.collect { k, v -> "[${k}]=[${v}]" }.join(', ')
-            }
+            if( missing )
+                log.warn "Skipping participant ${row.participant_id}: missing ${missing}"
+            !missing
+        }
+        .take(params.max_files)
+        .map { row ->
             tuple(
                 row.participant_id,
                 file(row.germline_path, checkIfExists: true),
