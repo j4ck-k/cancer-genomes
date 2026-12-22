@@ -22,7 +22,10 @@ process PREPROCESS {
     publishDir params.outdir, mode: 'copy', pattern: '*.preproc.json'
 
     input:
-    tuple val(pid), path(germ_vcf), path(germ_tbi), path(som_vcf), path(som_tbi), val(germ_key), val(som_key)
+    tuple val(pid),
+          path(germ_vcf, stageAs: 'germ/*'), path(germ_tbi, stageAs: 'germ/*'),
+          path(som_vcf, stageAs: 'som/*'),   path(som_tbi, stageAs: 'som/*'),
+          val(germ_key), val(som_key)
     path ref
     path ref_idx
 
