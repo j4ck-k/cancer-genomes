@@ -111,8 +111,9 @@ workflow {
         .map { row ->
             def need = ['participant_id', 'germline_path', 'somatic_path', 'germline_platekey', 'somatic_platekey']
             def missing = need.findAll { !row[it] }
-            if( missing )
-                error "Manifest row is missing values for ${missing}. Columns found: ${row.keySet()}"
+            if( missing ) {
+                error "Missing ${missing}. Row was: " + row.collect { k, v -> "[${k}]=[${v}]" }.join(', ')
+            }
             tuple(
                 row.participant_id,
                 file(row.germline_path, checkIfExists: true),
